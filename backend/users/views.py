@@ -1,0 +1,139 @@
+# backend/users/views.py
+
+from rest_framework import viewsets, generics, status
+from rest_framework.decorators import action
+from rest_framework.response import Response
+from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.views import APIView
+from rest_framework_simplejwt.tokens import RefreshToken
+from django.contrib.auth import get_user_model
+from rest_framework import status
+from rest_framework_simplejwt.views import TokenObtainPairView
+from rest_framework.exceptions import AuthenticationFailed
+from django.db.models import Count, Sum # Added Sum for potential dashboard use
+
+# FIX: Import the specific, existing serializers
+from .serializers import RegisterSerializer, UserProfileSerializer
+from .serializers import StaffTokenObtainPairSerializer
+from .permissions import IsStaffUser
+
+User = get_user_model()
+
+
+# --- PUBLIC USER VIEWS ---
+
+class RegisterView(generics.CreateAPIView):
+    queryset = User.objects.all()
+    permission_classes = [AllowAny]
+    # FIX: Use RegisterSerializer
+    serializer_class = RegisterSerializer
+
+
+class UserProfileView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        # FIX: Use UserProfileSerializer
+        serializer = UserProfileSerializer(request.user)
+        return Response(serializer.data)
+
+    def put(self, request):
+        # FIX: Use UserProfileSerializer and removed semicolon
+        serializer = UserProfileSerializer(request.user, data=request.data, partial=True)
+        if serializer.is_valid():
+            serializer.save()
+            return Response(serializer.data)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+class LogoutView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        try:
+            refresh_token = request.data["refresh_token"]
+            token = RefreshToken(refresh_token)
+            token.blacklist()
+            return Response(status=status.HTTP_205_RESET_CONTENT)
+        except Exception:
+            return Response(status=status.HTTP_400_BAD_REQUEST)
+
+
+# --- ADMIN VIEWS ---
+
+class StaffTokenObtainPairView(TokenObtainPairView):
+    """
+    Custom view to handle staff login requests.
+    """
+    serializer_class = StaffTokenObtainPairSerializer
+
+
+class AdminUserViewSet(viewsets.ModelViewSet):
+    """
+    Admin endpoint for user management
+    """
+    queryset = User.objects.all()
+    serializer_class = UserProfileSerializer
+    permission_classes = [IsStaffUser]
+    search_fields = ['email', 'first_name', 'last_name']
+    ordering_fields = ['date_joined', 'last_login']
+
+    # FIX: Change detail=False to make this a list route (no ID required)
+    @action(detail=False, methods=['get'])  # <-- This makes it /api/admin/users/statistics/
+    def statistics(self, request):
+        """Get user statistics"""
+        total_users = User.objects.count()
+        active_users = User.objects.filter(is_active=True).count()
+        staff_users = User.objects.filter(is_staff=True).count()
+
+        # Fix the import issue - use absolute import
+        try:
+            from orders.models import Order
+            customers_with_orders = Order.objects.values('user').distinct().count()
+        except ImportError:
+            # Fallback if import fails
+            customers_with_orders = 0
+
+        return Response({
+            'total_users': total_users,
+            'active_users': active_users,
+            'staff_users': staff_users,
+            'customers_with_orders': customers_with_orders,
+        })
+
+class AdminDashboardView(APIView):
+    """
+    A simple view to return mock dashboard data for the admin dashboard.
+    """
+    # NOTE: Changed to IsStaffUser as it's an Admin View
+    permission_classes = [IsStaffUser]
+
+    def get(self, request):
+        # Mock data for the dashboard
+        mock_data = {
+            'recent_orders': [
+                {
+                    'id': 1,
+                    'user': { 'email': 'teststaff@example.com' },
+                    'created_at': '2025-11-13T10:00:00Z',
+                    'total_amount': '99.99',
+                    'status': 'delivered',
+                },
+                {
+                    'id': 2,
+                    'user': { 'email': 'teststaff@example.com' },
+                    'created_at': '2025-11-12T11:00:00Z',
+                    'total_amount': '49.99',
+                    'status': 'processing',
+                },
+                {
+                    'id': 3,
+                    'user': { 'email': 'teststaff@example.com' },
+                    'created_at': '2025-11-10T11:00:00Z',
+                    'total_amount': '75.00',
+                    'status': 'pending',
+                },
+            ]
+        }
+
+        return Response(mock_data)

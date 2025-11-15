@@ -1,0 +1,53 @@
+import { create } from 'zustand'
+import { persist } from 'zustand/middleware'
+
+export const useStore = create(
+  persist(
+    (set) => ({
+      cart: [],
+      user: null,
+      isAuthChecked: false, // <-- NEW: Flag to track if the initial auth check is done
+
+      addToCart: (product) =>
+        set((state) => {
+          const existingIndex = state.cart.findIndex(
+            (item) =>
+              item.id === product.id &&
+              item.size === product.size &&
+              item.color === product.color
+          )
+
+          if (existingIndex > -1) {
+            const newCart = [...state.cart]
+            newCart[existingIndex].quantity += product.quantity
+            return { cart: newCart }
+          }
+
+          return { cart: [...state.cart, product] }
+        }),
+
+      removeFromCart: (index) =>
+        set((state) => ({
+          cart: state.cart.filter((_, i) => i !== index),
+        })),
+
+      updateQuantity: (index, quantity) =>
+        set((state) => {
+          const newCart = [...state.cart]
+          newCart[index].quantity = quantity
+          return { cart: newCart }
+        }),
+
+      clearCart: () => set({ cart: [] }),
+
+      setUser: (user) => set({ user }),
+
+      setIsAuthChecked: (status) => set({ isAuthChecked: status }), // <-- NEW: Setter function
+
+      logout: () => set({ user: null, cart: [], isAuthChecked: true }), // Keep isAuthChecked true after logout
+    }),
+    {
+      name: 'fashion-store',
+    }
+  )
+)
