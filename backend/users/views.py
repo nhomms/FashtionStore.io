@@ -14,7 +14,8 @@ from django.db.models import Count, Sum # Added Sum for potential dashboard use
 
 # FIX: Import the specific, existing serializers
 from .serializers import RegisterSerializer, UserProfileSerializer
-from .serializers import StaffTokenObtainPairSerializer
+from .serializers import StaffTokenObtainPairSerializer, AddressSerializer, PaymentMethodSerializer
+from .models import Address, PaymentMethod
 from .permissions import IsStaffUser
 
 User = get_user_model()
@@ -100,6 +101,39 @@ class AdminUserViewSet(viewsets.ModelViewSet):
             'staff_users': staff_users,
             'customers_with_orders': customers_with_orders,
         })
+
+
+class AddressViewSet(viewsets.ModelViewSet):
+    """
+    User addresses. Authenticated users can view/create/edit/delete their own addresses.
+    """
+    serializer_class = AddressSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        # Users only see their own addresses
+        return Address.objects.filter(user=self.request.user)
+
+    def perform_create(self, serializer):
+        # Automatically assign to current user
+        serializer.save(user=self.request.user)
+
+
+class PaymentMethodViewSet(viewsets.ModelViewSet):
+    """
+    User payment methods. Authenticated users can view/create/edit/delete their own payment methods.
+    """
+    serializer_class = PaymentMethodSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        # Users only see their own payment methods
+        return PaymentMethod.objects.filter(user=self.request.user)
+
+    def perform_create(self, serializer):
+        # Automatically assign to current user
+        serializer.save(user=self.request.user)
+
 
 class AdminDashboardView(APIView):
     """

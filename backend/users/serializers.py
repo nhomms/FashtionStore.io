@@ -2,6 +2,7 @@ from rest_framework import serializers
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
+from .models import Address, PaymentMethod
 
 User = get_user_model()
 
@@ -46,3 +47,17 @@ class StaffTokenObtainPairSerializer(TokenObtainPairSerializer):
         token['is_staff'] = user.is_staff
         token['is_superuser'] = user.is_superuser
         return token
+
+
+class AddressSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Address
+        fields = ('id', 'full_name', 'line1', 'line2', 'city', 'state_province', 'postcode', 'country', 'phone', 'is_default', 'created_at', 'updated_at')
+        read_only_fields = ('id', 'created_at', 'updated_at')
+
+
+class PaymentMethodSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = PaymentMethod
+        fields = ('id', 'card_holder_name', 'card_type', 'last4', 'exp_month', 'exp_year', 'is_default', 'created_at', 'updated_at')
+        read_only_fields = ('id', 'created_at', 'updated_at')

@@ -13,7 +13,7 @@ export default function Addresses(){
       try{
         const token = localStorage.getItem('authToken')
         if (token) api.defaults.headers.common['Authorization'] = `Bearer ${token}`
-        const resp = await api.get('/api/addresses/')
+        const resp = await api.get('/api/auth/addresses/')
         if (!mounted) return
         const data = resp.data
         if (Array.isArray(data)) setAddresses(data)

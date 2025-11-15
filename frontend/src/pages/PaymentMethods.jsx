@@ -13,7 +13,7 @@ export default function PaymentMethods(){
       try{
         const token = localStorage.getItem('authToken')
         if (token) api.defaults.headers.common['Authorization'] = `Bearer ${token}`
-        const resp = await api.get('/api/payment-methods/')
+        const resp = await api.get('/api/auth/payment-methods/')
         if (!mounted) return
         const data = resp.data
         if (Array.isArray(data)) setMethods(data)
