@@ -13,11 +13,12 @@ export default function Addresses(){
       try{
         const token = localStorage.getItem('authToken')
         if (token) api.defaults.headers.common['Authorization'] = `Bearer ${token}`
-        const resp = await api.get('/api/auth/addresses/')
+        const resp = await api.get('/api/addresses/')
         if (!mounted) return
         const data = resp.data
         if (Array.isArray(data)) setAddresses(data)
-        else if (data?.results) setAddresses(data.results)
+        else if (Array.isArray(data?.results)) setAddresses(data.results)
+        else if (Array.isArray(data?.data)) setAddresses(data.data)
         else setAddresses([])
       }catch(err){
         // If the endpoint doesn't exist, show placeholder

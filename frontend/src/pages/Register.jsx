@@ -46,37 +46,9 @@ export default function Register() {
       // Call the backend registration endpoint under /api/auth/
       await api.post('/api/auth/register/', formData)
 
-      // Auto login after registration: obtain tokens from token endpoint
-      const loginResponse = await api.post('/api/auth/token/', {
-        username: formData.username,
-        password: formData.password
-      })
+      // After successful registration, send user back to login page
+      navigate('/login')
 
-      const accessToken = loginResponse.data.access
-      const refreshToken = loginResponse.data.refresh
-
-      // Store tokens under the same keys the rest of the app expects
-      localStorage.setItem('authToken', accessToken)
-      localStorage.setItem('refresh', refreshToken)
-
-      // Immediately set Authorization header for subsequent requests
-      api.defaults.headers.common['Authorization'] = `Bearer ${accessToken}`
-
-      // Fetch profile and redirect based on role
-      try {
-        const profileResponse = await api.get('/api/profile/')
-        const userProfile = profileResponse.data
-        setUser(userProfile)
-
-        if (userProfile.is_staff || userProfile.is_superuser) {
-          navigate('/admin')
-        } else {
-          navigate('/')
-        }
-      } catch (profileErr) {
-        // Fallback: go to store home
-        navigate('/')
-      }
     } catch (err) {
       if (err.response?.data) {
         setErrors(err.response.data)

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useParams, useNavigate } from 'react-router-dom';
+
 import AdminLayout from '../../components/AdminLayout'; // Reverting to standard path
 import { adminAPI } from '../../services/api'; // Reverting to standard path
 
@@ -17,27 +18,33 @@ const CheckCircleIcon = (props) => (
 
 // Mock data to provide a visualization if the backend API is not returning data
 const mockOrders = [
-    { id: 1001, user: { email: 'alice@example.com' }, created_at: '2025-10-25T10:00:00Z', total_amount: 199.99, status: 'delivered' },
-    { id: 1002, user: { email: 'bob@example.com' }, created_at: '2025-10-25T11:30:00Z', total_amount: 55.50, status: 'processing' },
-    { id: 1003, user: { email: 'charlie@example.com' }, created_at: '2025-10-26T09:15:00Z', total_amount: 340.00, status: 'pending' },
-    { id: 1004, user: { email: 'david@example.com' }, created_at: '2025-10-26T14:45:00Z', total_amount: 15.75, status: 'shipped' },
-    { id: 1005, user: { email: 'eve@example.com' }, created_at: '2025-10-27T08:00:00Z', total_amount: 88.00, status: 'cancelled' },
+  { id: 1001, user: { email: 'alice@example.com' }, created_at: '2025-10-25T10:00:00Z', total_amount: 199.99, status: 'delivered' },
+  { id: 1002, user: { email: 'bob@example.com' }, created_at: '2025-10-25T11:30:00Z', total_amount: 55.50, status: 'processing' },
+  { id: 1003, user: { email: 'charlie@example.com' }, created_at: '2025-10-26T09:15:00Z', total_amount: 340.00, status: 'pending' },
+  { id: 1004, user: { email: 'david@example.com' }, created_at: '2025-10-26T14:45:00Z', total_amount: 15.75, status: 'shipped' },
+  { id: 1005, user: { email: 'eve@example.com' }, created_at: '2025-10-27T08:00:00Z', total_amount: 88.00, status: 'cancelled' },
 ];
 
-
 const Orders = () => {
+  const { id } = useParams();
+  const navigate = useNavigate();
+
   const [orders, setOrders] = useState([]);
+  const [orderDetail, setOrderDetail] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [filterStatus, setFilterStatus] = useState('all');
+
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [modalOrder, setModalOrder] = useState(null);
   const [modalStatus, setModalStatus] = useState('');
   const [toast, setToast] = useState({ show: false, message: '', success: true });
 
-
   useEffect(() => {
-    fetchOrders();
-  }, [filterStatus]);
+    if (id) {
+      fetchOrderDetail(id);
+    } else {
+      fetchOrders();
+    }
+  }, [id]);
 
   const showToast = (message, success = true) => {
     setToast({ show: true, message, success });
@@ -47,14 +54,28 @@ const Orders = () => {
   const fetchOrders = async () => {
     try {
       setLoading(true);
-      const params = filterStatus !== 'all' ? { status: filterStatus } : {};
-      const data = await adminAPI.orders.getAll(params);
+      const data = await adminAPI.orders.getAll();
+
       // Use mock data if API returns no results or data is empty
       setOrders((data.results || data.length === 0) ? data.results || data : mockOrders);
     } catch (error) {
       console.error('Error fetching orders:', error);
       setOrders(mockOrders); // Fallback to mock data on API error
       showToast('Error loading orders from API. Showing mock data.', false);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const fetchOrderDetail = async (orderId) => {
+    try {
+      setLoading(true);
+      const data = await adminAPI.orders.getOne(orderId);
+      setOrderDetail(data);
+    } catch (error) {
+      console.error('Error fetching order detail:', error);
+      setOrderDetail(null);
+      setToast({ show: true, message: 'Failed to load order details', success: false });
     } finally {
       setLoading(false);
     }
@@ -108,119 +129,181 @@ const Orders = () => {
   };
 
   const formatTotal = (amount) => {
-      // Ensure amount is treated as a number and format to 2 decimal places
-      return `$${Number(amount || 0).toFixed(2)}`;
+    // Ensure amount is treated as a number and format to 2 decimal places
+    return `$${Number(amount || 0).toFixed(2)}`;
   };
 
   const formatDate = (dateString) => {
-      try {
-          return new Date(dateString).toLocaleDateString();
-      } catch {
-          return 'N/A';
-      }
+    try {
+      return new Date(dateString).toLocaleDateString();
+    } catch {
+      return 'N/A';
+    }
   }
 
+  const renderList = () => (
+    <div className="space-y-6 p-4 sm:p-6">
+      {/* Header */}
+      <div className="flex items-center justify-between mb-2">
+        <h2 className="text-xl sm:text-2xl font-semibold text-gray-900">Order</h2>
+      </div>
+
+      {/* Orders Table */}
+      <div className="bg-white rounded-xl shadow overflow-x-auto border border-gray-100">
+        {loading ? (
+          <div className="text-center py-12">
+            <div className="inline-block animate-spin rounded-full h-12 w-12 border-b-4 border-blue-600"></div>
+            <p className="mt-4 text-gray-600">Loading orders...</p>
+          </div>
+        ) : orders.length === 0 ? (
+          <div className="text-center py-12 text-gray-500">
+            <p className="text-lg font-semibold">No orders found for the selected status.</p>
+            <p className="text-sm mt-2">Try selecting "All Orders" or check your backend API.</p>
+          </div>
+        ) : (
+          <table className="min-w-full divide-y divide-gray-200 text-sm">
+            <thead className="bg-gray-50">
+              <tr>
+                <th className="px-6 py-3 text-left text-[11px] font-medium text-gray-500 uppercase tracking-wider">
+                  Order ID
+                </th>
+                <th className="px-6 py-3 text-left text-[11px] font-medium text-gray-500 uppercase tracking-wider">
+                  Customer
+                </th>
+                <th className="px-6 py-3 text-left text-[11px] font-medium text-gray-500 uppercase tracking-wider">
+                  Date
+                </th>
+                <th className="px-6 py-3 text-left text-[11px] font-medium text-gray-500 uppercase tracking-wider">
+                  Total
+                </th>
+                <th className="px-6 py-3 text-left text-[11px] font-medium text-gray-500 uppercase tracking-wider">
+                  Status
+                </th>
+                <th className="px-6 py-3 text-left text-[11px] font-medium text-gray-500 uppercase tracking-wider">
+                  Actions
+                </th>
+              </tr>
+            </thead>
+
+            <tbody className="bg-white divide-y divide-gray-200">
+              {orders.map((order) => (
+                <tr key={order.id} className="hover:bg-indigo-50 transition duration-150">
+                  <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-indigo-600">
+                    #{order.id}
+                  </td>
+                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">
+                    {order.user?.email || 'Guest User'}
+                  </td>
+                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                    {formatDate(order.created_at)}
+                  </td>
+                  <td className="px-6 py-4 whitespace-nowrap text-sm font-bold text-gray-800">
+                    {formatTotal(order.total_amount)}
+                  </td>
+                  <td className="px-6 py-4 whitespace-nowrap">
+                    <select
+                      value={order.status || 'pending'}
+                      onChange={(e) => handleStatusChangeClick(order, e.target.value)}
+                      className={`px-3 py-1 text-xs font-bold rounded-full border-2 focus:ring-2 focus:ring-opacity-50 cursor-pointer capitalize ${getStatusColor(order.status)}`}
+                    >
+                      <option value="pending">Pending</option>
+                      <option value="processing">Processing</option>
+                      <option value="shipped">Shipped</option>
+                      <option value="delivered">Delivered</option>
+                      <option value="cancelled">Cancelled</option>
+                    </select>
+                  </td>
+                  <td className="px-6 py-4 whitespace-nowrap text-sm font-medium">
+                    <Link
+                      to={`/admin/orders/${order.id}`}
+                      className="text-indigo-600 hover:text-indigo-900 transition duration-150"
+                    >
+                      View Details
+                    </Link>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </div>
+  );
+
+  const renderDetail = () => (
+    <div className="space-y-6 p-4 sm:p-6">
+      <button
+        type="button"
+        onClick={() => navigate('/admin/orders')}
+        className="text-sm text-gray-600 hover:text-gray-900 mb-2"
+      >
+        ← Back to orders
+      </button>
+
+      <h2 className="text-2xl font-extrabold text-gray-800">Order #{id}</h2>
+
+      <div className="bg-white rounded-xl shadow p-6 space-y-4">
+        {loading ? (
+          <p className="text-gray-500">Loading order details...</p>
+        ) : !orderDetail ? (
+          <p className="text-red-500 text-sm">Order not found.</p>
+        ) : (
+          <>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+              <div>
+                <p className="text-gray-500">Customer</p>
+                <p className="font-medium">{orderDetail.user?.email || 'Guest User'}</p>
+              </div>
+              <div>
+                <p className="text-gray-500">Date</p>
+                <p className="font-medium">{formatDate(orderDetail.created_at)}</p>
+              </div>
+              <div>
+                <p className="text-gray-500">Total</p>
+                <p className="font-bold">{formatTotal(orderDetail.total_amount)}</p>
+              </div>
+              <div>
+                <p className="text-gray-500">Status</p>
+                <span className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold ${getStatusColor(orderDetail.status)}`}>
+                  {orderDetail.status}
+                </span>
+              </div>
+            </div>
+
+            {orderDetail.items && orderDetail.items.length > 0 && (
+              <div className="mt-4">
+                <h3 className="text-sm font-semibold mb-2">Items</h3>
+                <div className="border border-gray-200 rounded-lg overflow-x-auto">
+                  <table className="min-w-full text-xs">
+                    <thead className="bg-gray-50">
+                      <tr>
+                        <th className="px-3 py-2 text-left font-medium text-gray-500">Product</th>
+                        <th className="px-3 py-2 text-left font-medium text-gray-500">Qty</th>
+                        <th className="px-3 py-2 text-left font-medium text-gray-500">Price</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {orderDetail.items.map((item) => (
+                        <tr key={item.id} className="border-t border-gray-100">
+                          <td className="px-3 py-2">{item.product_name || item.product}</td>
+                          <td className="px-3 py-2">{item.quantity}</td>
+                          <td className="px-3 py-2">{formatTotal(item.price)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
 
   return (
     <AdminLayout>
-      <div className="space-y-6 p-4 sm:p-6">
-        {/* Header */}
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-          <h2 className="text-3xl font-extrabold text-gray-800">Orders Management</h2>
-
-          <select
-            value={filterStatus}
-            onChange={(e) => setFilterStatus(e.target.value)}
-            className="w-full sm:w-auto px-4 py-2 border border-gray-300 rounded-lg shadow-sm focus:ring-blue-500 focus:border-blue-500 transition duration-150 ease-in-out"
-          >
-            <option value="all">All Orders</option>
-            <option value="pending">Pending</option>
-            <option value="processing">Processing</option>
-            <option value="shipped">Shipped</option>
-            <option value="delivered">Delivered</option>
-            <option value="cancelled">Cancelled</option>
-          </select>
-        </div>
-
-        {/* Orders Table */}
-        <div className="bg-white rounded-xl shadow-lg overflow-x-auto">
-          {loading ? (
-            <div className="text-center py-12">
-              <div className="inline-block animate-spin rounded-full h-12 w-12 border-b-4 border-blue-600"></div>
-              <p className="mt-4 text-gray-600">Loading orders...</p>
-            </div>
-          ) : orders.length === 0 ? (
-             <div className="text-center py-12 text-gray-500">
-                <p className="text-lg font-semibold">No orders found for the selected status.</p>
-                <p className="text-sm mt-2">Try selecting "All Orders" or check your backend API.</p>
-            </div>
-          ) : (
-            <table className="min-w-full divide-y divide-gray-200">
-              <thead className="bg-gray-50">
-                <tr>
-                  <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">
-                    Order ID
-                  </th>
-                  <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">
-                    Customer
-                  </th>
-                  <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">
-                    Date
-                  </th>
-                  <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">
-                    Total
-                  </th>
-                  <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">
-                    Status
-                  </th>
-                  <th className="px-6 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">
-                    Actions
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="bg-white divide-y divide-gray-200">
-                {orders.map((order) => (
-                  <tr key={order.id} className="hover:bg-indigo-50 transition duration-150">
-                    <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-indigo-600">
-                      #{order.id}
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-700">
-                      {order.user?.email || 'Guest User'}
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                      {formatDate(order.created_at)}
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm font-bold text-gray-800">
-                      {formatTotal(order.total_amount)}
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <select
-                        value={order.status || 'pending'}
-                        onChange={(e) => handleStatusChangeClick(order, e.target.value)}
-                        className={`px-3 py-1 text-xs font-bold rounded-full border-2 focus:ring-2 focus:ring-opacity-50 cursor-pointer capitalize ${getStatusColor(order.status)}`}
-                      >
-                        <option value="pending">Pending</option>
-                        <option value="processing">Processing</option>
-                        <option value="shipped">Shipped</option>
-                        <option value="delivered">Delivered</option>
-                        <option value="cancelled">Cancelled</option>
-                      </select>
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm font-medium">
-                      <Link
-                        to={`/admin/orders/${order.id}`} // Assuming an order detail route exists
-                        className="text-indigo-600 hover:text-indigo-900 transition duration-150"
-                      >
-                        View Details
-                      </Link>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
-      </div>
+      {id ? renderDetail() : renderList()}
 
       {/* Confirmation Modal for Status Change */}
       {isModalOpen && (
@@ -262,7 +345,6 @@ const Orders = () => {
           <span className="font-medium text-sm">{toast.message}</span>
         </div>
       )}
-
     </AdminLayout>
   );
 };

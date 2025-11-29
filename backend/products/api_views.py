@@ -1,6 +1,7 @@
 from rest_framework import viewsets, filters, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
+from rest_framework.permissions import AllowAny
 from django_filters.rest_framework import DjangoFilterBackend
 from django.db.models import Prefetch, Q
 from .models import Product, Category, Collection, ProductImage, Size, Color
@@ -17,6 +18,7 @@ from .serializers import (
 
 
 class ProductViewSet(viewsets.ModelViewSet):
+    permission_classes = [AllowAny]
     queryset = Product.objects.all().prefetch_related(
         Prefetch('images', queryset=ProductImage.objects.all()),
         'sizes',
@@ -31,7 +33,8 @@ class ProductViewSet(viewsets.ModelViewSet):
     # lookup_field = 'slug'
 
     def get_serializer_class(self):
-        if self.action == 'list':
+        # Use list serializer for collection-style actions so fields like is_in_stock are present
+        if self.action in ['list', 'search', 'featured', 'new', 'in_stock']:
             return ProductListSerializer
         elif self.action == 'retrieve':
             return ProductDetailSerializer
@@ -85,7 +88,7 @@ class ProductViewSet(viewsets.ModelViewSet):
 
         # Get query parameters
         search_term = request.query_params.get('q', None)
-        category_slug = request.query_params.get('category', None)
+        category_value = request.query_params.get('category', None)
         min_price = request.query_params.get('min_price', None)
         max_price = request.query_params.get('max_price', None)
         size = request.query_params.get('size', None)
@@ -100,8 +103,12 @@ class ProductViewSet(viewsets.ModelViewSet):
                 Q(category__name__icontains=search_term)
             )
 
-        if category_slug:
-            queryset = queryset.filter(category__slug=category_slug)
+        if category_value:
+            # Accept either slug or human-readable name (case-insensitive)
+            queryset = queryset.filter(
+                Q(category__slug=category_value) |
+                Q(category__name__iexact=category_value)
+            )
 
         if min_price:
             queryset = queryset.filter(price__gte=float(min_price))
@@ -110,7 +117,8 @@ class ProductViewSet(viewsets.ModelViewSet):
             queryset = queryset.filter(price__lte=float(max_price))
 
         if size:
-            queryset = queryset.filter(sizes__name=size)
+            # Filter by related Size.size choice (XS, S, M, L, XL, 2XL)
+            queryset = queryset.filter(sizes__size=size)
 
         if color:
             queryset = queryset.filter(colors__name=color)
@@ -137,12 +145,17 @@ class AdminProductViewSet(viewsets.ModelViewSet):
         'sizes',
         'colors'
     )
-    serializer_class = ProductSerializer
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ['category', 'collection', 'is_featured', 'is_new', 'sizes', 'colors']
     search_fields = ['name', 'description', 'category__name', 'collection__name']
     ordering_fields = ['name', 'price', 'created_at', 'stock', 'is_featured']
     ordering = ['-created_at']
+
+    def get_serializer_class(self):
+        """Use list serializer for collection-style actions so category_name/image fields are present."""
+        if self.action in ['list']:
+            return ProductListSerializer
+        return ProductSerializer
 
     def get_serializer_context(self):
         context = super().get_serializer_context()
@@ -224,11 +237,11 @@ class AdminProductViewSet(viewsets.ModelViewSet):
         return Response(stats)
 
 class CategoryViewSet(viewsets.ModelViewSet):
+    permission_classes = [AllowAny]
     queryset = Category.objects.all()
     serializer_class = CategorySerializer
     filter_backends = [filters.SearchFilter, DjangoFilterBackend]
     search_fields = ['name', 'description']
-    filterset_fields = ['is_active']
 
     def get_serializer_context(self):
         context = super().get_serializer_context()
@@ -255,11 +268,11 @@ class CategoryViewSet(viewsets.ModelViewSet):
 
 
 class CollectionViewSet(viewsets.ModelViewSet):
+    permission_classes = [AllowAny]
     queryset = Collection.objects.all()
     serializer_class = CollectionSerializer
     filter_backends = [filters.SearchFilter, DjangoFilterBackend]
     search_fields = ['name', 'description']
-    filterset_fields = ['is_active']
 
     def get_serializer_context(self):
         context = super().get_serializer_context()
@@ -286,6 +299,7 @@ class CollectionViewSet(viewsets.ModelViewSet):
 
 
 class SizeViewSet(viewsets.ModelViewSet):
+    permission_classes = [AllowAny]
     queryset = Size.objects.all()
     serializer_class = SizeSerializer
     filter_backends = [filters.SearchFilter]
@@ -293,6 +307,7 @@ class SizeViewSet(viewsets.ModelViewSet):
 
 
 class ColorViewSet(viewsets.ModelViewSet):
+    permission_classes = [AllowAny]
     queryset = Color.objects.all()
     serializer_class = ColorSerializer
     filter_backends = [filters.SearchFilter]
@@ -300,6 +315,7 @@ class ColorViewSet(viewsets.ModelViewSet):
 
 
 class ProductImageViewSet(viewsets.ModelViewSet):
+    permission_classes = [AllowAny]
     queryset = ProductImage.objects.all()
     serializer_class = ProductImageSerializer
 
@@ -307,3 +323,9 @@ class ProductImageViewSet(viewsets.ModelViewSet):
         context = super().get_serializer_context()
         context['request'] = self.request
         return context
+
+    def perform_update(self, serializer):
+        instance = serializer.save()
+        # If this image is marked as primary, clear primary flag on all other images of the product
+        if instance.is_primary:
+            ProductImage.objects.filter(product=instance.product).exclude(pk=instance.pk).update(is_primary=False)

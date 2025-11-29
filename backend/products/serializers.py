@@ -48,12 +48,13 @@ class ProductListSerializer(serializers.ModelSerializer):
     image_url = serializers.SerializerMethodField()
     is_in_stock = serializers.SerializerMethodField()  # Add this
     primary_image = serializers.SerializerMethodField()  # Add this for frontend compatibility
+    hover_image = serializers.SerializerMethodField()  # Second image for hover effect
 
     class Meta:
         model = Product
         fields = [
             'id', 'name', 'slug', 'price', 'category', 'category_name',
-            'collection', 'collection_name', 'image_url', 'is_featured',
+            'collection', 'collection_name', 'image_url', 'hover_image', 'is_featured',
             'is_new', 'stock', 'created_at', 'is_in_stock', 'primary_image'  # Add new fields
         ]
 
@@ -74,9 +75,42 @@ class ProductListSerializer(serializers.ModelSerializer):
         # Alias for image_url to match frontend
         return self.get_image_url(obj)
 
+    def get_hover_image(self, obj):
+        """Return a secondary image URL for hover state, if available."""
+        images = list(obj.images.all())
+        if not images:
+          return None
+
+        primary = None
+        for img in images:
+          if img.is_primary:
+            primary = img
+            break
+
+        # Choose a different image than the primary when possible
+        hover_candidate = None
+        for img in images:
+          if img is not primary:
+            hover_candidate = img
+            break
+
+        # If there's only one image, no hover image
+        if hover_candidate is None:
+          return None
+
+        if hover_candidate.image:
+          request = self.context.get('request')
+          if request:
+            return request.build_absolute_uri(hover_candidate.image.url)
+          return hover_candidate.image.url
+        return None
+
     def get_is_in_stock(self, obj):
-        # Return True if stock > 0
-        return obj.stock > 0
+        # In stock if product-level stock or any size-level stock is > 0
+        if obj.stock and obj.stock > 0:
+            return True
+        return obj.sizes.filter(stock__gt=0).exists()
+
 
 class ProductDetailSerializer(serializers.ModelSerializer):
     """Serializer for detailed product view"""
@@ -115,7 +149,10 @@ class ProductDetailSerializer(serializers.ModelSerializer):
         return None
 
     def get_is_in_stock(self, obj):
-        return obj.stock > 0
+        if obj.stock and obj.stock > 0:
+            return True
+        return obj.sizes.filter(stock__gt=0).exists()
+
 
 class ProductSerializer(serializers.ModelSerializer):
     """Main serializer for product create/update operations"""

@@ -1,8 +1,8 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
 import { useStore } from '../store/useStore'
 import { api } from '../services/api'
-import { CreditCard, Lock, Package, CheckCircle } from 'lucide-react'
+import { Lock, Package, CheckCircle } from 'lucide-react'
 
 export default function Checkout() {
   const navigate = useNavigate()
@@ -26,12 +26,9 @@ export default function Checkout() {
     country: 'United States'
   })
 
-  const [paymentData, setPaymentData] = useState({
-    card_number: '',
-    card_name: '',
-    expiry: '',
-    cvv: ''
-  })
+  const [addresses, setAddresses] = useState([])
+  const [useSavedAddress, setUseSavedAddress] = useState(true)
+  const [selectedAddressId, setSelectedAddressId] = useState('')
 
   const subtotal = cart.reduce((total, item) => total + item.price * item.quantity, 0)
   const shipping = subtotal > 50 ? 0 : 5.99
@@ -60,33 +57,43 @@ export default function Checkout() {
     setError('')
   }
 
-  const handlePaymentChange = (e) => {
-    let value = e.target.value
-
-    // Format card number
-    if (e.target.name === 'card_number') {
-      value = value.replace(/\s/g, '').replace(/(\d{4})/g, '$1 ').trim()
-      if (value.length > 19) return
-    }
-
-    // Format expiry
-    if (e.target.name === 'expiry') {
-      value = value.replace(/\D/g, '')
-      if (value.length >= 2) {
-        value = value.slice(0, 2) + '/' + value.slice(2, 4)
+  useEffect(() => {
+    const loadAddresses = async () => {
+      try {
+        if (!user || !useSavedAddress) return
+        const res = await api.get('/api/addresses/')
+        const data = res.data
+        // Normalize to array: support plain array, paginated {results}, or wrapped {data}
+        if (Array.isArray(data)) {
+          setAddresses(data)
+        } else if (Array.isArray(data?.results)) {
+          setAddresses(data.results)
+        } else if (Array.isArray(data?.data)) {
+          setAddresses(data.data)
+        } else {
+          setAddresses([])
+        }
+      } catch (e) {
+        // ignore silently in checkout
       }
-      if (value.length > 5) return
     }
+    loadAddresses()
+  }, [user, useSavedAddress])
 
-    // Format CVV
-    if (e.target.name === 'cvv') {
-      value = value.replace(/\D/g, '').slice(0, 3)
-    }
-
-    setPaymentData({
-      ...paymentData,
-      [e.target.name]: value
-    })
+  const applySelectedAddress = () => {
+    const addr = addresses.find(a => String(a.id) === String(selectedAddressId))
+    if (!addr) return
+    setFormData(s => ({
+      ...s,
+      first_name: addr.full_name?.split(' ')[0] || s.first_name,
+      last_name: addr.full_name?.split(' ').slice(1).join(' ') || s.last_name,
+      phone: addr.phone || s.phone,
+      address: [addr.line1, addr.line2].filter(Boolean).join(', '),
+      city: addr.city,
+      state: addr.state_province,
+      postal_code: addr.postcode,
+      country: addr.country
+    }))
   }
 
   const validateStep1 = () => {
@@ -100,19 +107,7 @@ export default function Checkout() {
   }
 
   const validateStep2 = () => {
-    if (!paymentData.card_number || !paymentData.card_name ||
-        !paymentData.expiry || !paymentData.cvv) {
-      setError('Please fill in all payment details')
-      return false
-    }
-    if (paymentData.card_number.replace(/\s/g, '').length !== 16) {
-      setError('Invalid card number')
-      return false
-    }
-    if (paymentData.cvv.length !== 3) {
-      setError('Invalid CVV')
-      return false
-    }
+    // Cash on Delivery doesn't require card details
     return true
   }
 
@@ -148,7 +143,7 @@ export default function Checkout() {
         }))
       }
 
-      const response = await api.post('/orders/', orderData)
+      const response = await api.post('/api/orders/', orderData)
 
       setOrderSuccess(true)
       setOrderId(response.data.id)
@@ -248,6 +243,30 @@ export default function Checkout() {
           {step === 1 && (
             <div className="bg-white border rounded-lg p-6">
               <h2 className="text-xl font-bold mb-6">Shipping Information</h2>
+
+              {user && (
+                <div className="mb-6 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <label className="flex items-center gap-2 text-sm">
+                      <input type="checkbox" checked={useSavedAddress} onChange={(e)=>setUseSavedAddress(e.target.checked)} />
+                      Use saved address
+                    </label>
+                    {useSavedAddress && addresses.length > 0 && (
+                      <button type="button" onClick={applySelectedAddress} className="text-sm underline">Apply to form</button>
+                    )}
+                  </div>
+                  {useSavedAddress && Array.isArray(addresses) && addresses.length > 0 && (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      <select className="border rounded px-3 py-2" value={selectedAddressId} onChange={(e)=>setSelectedAddressId(e.target.value)}>
+                        <option value="">Select an address</option>
+                        {addresses.map(addr => (
+                          <option key={addr.id} value={addr.id}>{addr.full_name} — {addr.line1}, {addr.city}</option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                </div>
+              )}
 
               <form className="space-y-4">
                 <div className="grid grid-cols-2 gap-4">
@@ -393,11 +412,11 @@ export default function Checkout() {
             </div>
           )}
 
-          {/* Step 2: Payment Information */}
+          {/* Step 2: Payment Information (Cash on Delivery) */}
           {step === 2 && (
             <div className="bg-white border rounded-lg p-6">
               <div className="flex items-center justify-between mb-6">
-                <h2 className="text-xl font-bold">Payment Information</h2>
+                <h2 className="text-xl font-bold">Payment</h2>
                 <button
                   onClick={() => setStep(1)}
                   className="text-sm text-gray-600 hover:text-black"
@@ -406,88 +425,25 @@ export default function Checkout() {
                 </button>
               </div>
 
-              <div className="flex items-center gap-2 bg-gray-50 rounded-lg p-4 mb-6">
-                <Lock className="w-5 h-5 text-green-600" />
-                <span className="text-sm text-gray-600">
-                  Your payment information is secure and encrypted
-                </span>
+              <div className="bg-gray-50 rounded-lg p-4 mb-6">
+                <div className="flex items-start gap-3">
+                  <Lock className="w-5 h-5 text-green-600 mt-0.5" />
+                  <div>
+                    <div className="font-medium">Cash on Delivery</div>
+                    <div className="text-sm text-gray-600">Pay with cash upon delivery to your address. No card details required.</div>
+                  </div>
+                </div>
               </div>
 
               <form onSubmit={handleSubmitOrder} className="space-y-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Card Number *
-                  </label>
-                  <div className="relative">
-                    <input
-                      type="text"
-                      name="card_number"
-                      required
-                      placeholder="1234 5678 9012 3456"
-                      value={paymentData.card_number}
-                      onChange={handlePaymentChange}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-black focus:border-black"
-                    />
-                    <CreditCard className="absolute right-3 top-2.5 w-5 h-5 text-gray-400" />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Cardholder Name *
-                  </label>
-                  <input
-                    type="text"
-                    name="card_name"
-                    required
-                    placeholder="John Doe"
-                    value={paymentData.card_name}
-                    onChange={handlePaymentChange}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-black focus:border-black"
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">
-                      Expiry Date *
-                    </label>
-                    <input
-                      type="text"
-                      name="expiry"
-                      required
-                      placeholder="MM/YY"
-                      value={paymentData.expiry}
-                      onChange={handlePaymentChange}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-black focus:border-black"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">
-                      CVV *
-                    </label>
-                    <input
-                      type="text"
-                      name="cvv"
-                      required
-                      placeholder="123"
-                      value={paymentData.cvv}
-                      onChange={handlePaymentChange}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-black focus:border-black"
-                    />
-                  </div>
-                </div>
-
                 <button
                   type="submit"
                   disabled={loading}
-                  className="w-full btn-primary mt-6 disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="w-full btn-primary disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  {loading ? 'Processing...' : `Place Order - $${total.toFixed(2)}`}
+                  {loading ? 'Placing Order...' : `Place Order - $${total.toFixed(2)}`}
                 </button>
-
-                <p className="text-xs text-center text-gray-600 mt-4">
+                <p className="text-xs text-center text-gray-600">
                   By placing your order, you agree to our Terms of Service and Privacy Policy
                 </p>
               </form>

@@ -31,27 +31,38 @@ const adminAPI = {
     }
 };
 
-// Custom Modal Component for confirmation
+// Custom Modal Component for confirmation (warning style)
 const ConfirmationModal = ({ isOpen, title, message, onConfirm, onCancel }) => {
     if (!isOpen) return null;
 
     return (
-        <div className="fixed inset-0 bg-gray-600 bg-opacity-50 flex justify-center items-center z-50">
-            <div className="bg-white rounded-xl shadow-2xl p-6 w-full max-w-sm transform transition-all duration-300">
-                <h3 className="text-xl font-bold text-gray-900 mb-4">{title}</h3>
-                <p className="text-gray-600 mb-6">{message}</p>
-                <div className="flex justify-end space-x-3">
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/40">
+            <div className="bg-white rounded-lg shadow-2xl max-w-sm w-full p-6">
+                <h3 className="text-lg font-semibold mb-2">{title}</h3>
+                <p className="text-sm text-gray-700 mb-4">{message}</p>
+                <div className="flex items-start gap-3 mb-5 bg-orange-50 border border-orange-200 rounded p-3">
+                    <span className="text-orange-500 text-lg font-bold">!</span>
+                    <div>
+                        <p className="text-sm font-semibold text-orange-700">Warning</p>
+                        <p className="text-xs text-orange-700">
+                            This action will permanently remove the selected product(s) from the store.
+                        </p>
+                    </div>
+                </div>
+                <div className="flex justify-end gap-3 text-sm">
                     <button
+                        type="button"
                         onClick={onCancel}
-                        className="px-4 py-2 text-sm font-medium text-gray-700 bg-gray-200 rounded-lg hover:bg-gray-300 transition"
+                        className="px-4 py-2 border border-gray-300 rounded-md text-gray-700 hover:bg-gray-50"
                     >
-                        Cancel
+                        No, Cancel
                     </button>
                     <button
+                        type="button"
                         onClick={onConfirm}
-                        className="px-4 py-2 text-sm font-medium text-white bg-red-600 rounded-lg hover:bg-red-700 transition"
+                        className="px-4 py-2 bg-black text-white rounded-md hover:bg-gray-900"
                     >
-                        Confirm Delete
+                        Yes, Delete
                     </button>
                 </div>
             </div>
@@ -63,10 +74,13 @@ const Products = () => {
     const [products, setProducts] = useState([]);
     const [loading, setLoading] = useState(true);
     const [searchTerm, setSearchTerm] = useState('');
+    const [activeCategoryTab, setActiveCategoryTab] = useState('all'); // all, men, women, accessories
+
     const [selectedProducts, setSelectedProducts] = useState([]);
     const [showModal, setShowModal] = useState(false);
     const [deletionType, setDeletionType] = useState(null);
     const [productIdToDelete, setProductIdToDelete] = useState(null);
+    const [error, setError] = useState('');
 
     useEffect(() => {
         fetchProducts();
@@ -113,7 +127,7 @@ const Products = () => {
 
     const openBulkDeleteModal = () => {
         if (selectedProducts.length === 0) {
-            alert('Please select products to delete');
+            setError('Please select at least one product to delete.');
             return;
         }
         setDeletionType('bulk');
@@ -125,6 +139,7 @@ const Products = () => {
         setLoading(true);
 
         try {
+            setError('');
             if (deletionType === 'single' && productIdToDelete) {
                 await adminAPI.products.delete(productIdToDelete);
             } else if (deletionType === 'bulk' && selectedProducts.length > 0) {
@@ -133,7 +148,7 @@ const Products = () => {
             await fetchProducts(); // Refresh the list
         } catch (error) {
             console.error(`Error deleting ${deletionType} product(s):`, error);
-            alert('Failed to delete product(s)');
+            setError('Failed to delete product(s). Please try again.');
         } finally {
             setDeletionType(null);
             setProductIdToDelete(null);
@@ -164,10 +179,20 @@ const Products = () => {
     };
 
     // --- Data Processing ---
-    const filteredProducts = products.filter(product =>
-        product.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        product.category?.name?.toLowerCase().includes(searchTerm.toLowerCase())
-    );
+    const filteredProducts = products
+        .filter(product => {
+            const nameMatch = product.name?.toLowerCase().includes(searchTerm.toLowerCase());
+            const categoryName = product.category?.name || product.category_name || '';
+            const categoryMatch = categoryName.toLowerCase().includes(searchTerm.toLowerCase());
+
+            if (!nameMatch && !categoryMatch) return false;
+
+            if (activeCategoryTab === 'all') return true;
+            if (activeCategoryTab === 'men') return categoryName === "Men's Clothing";
+            if (activeCategoryTab === 'women') return categoryName === "Women's Clothing";
+            if (activeCategoryTab === 'accessories') return categoryName === 'Accessories';
+            return true;
+        });
 
     // Safe value getters
     const getProductImage = (product) => {
@@ -197,39 +222,66 @@ const Products = () => {
     return (
         <AdminLayout>
             <div className="space-y-6">
-                {/* Header */}
-                <div className="flex justify-between items-center">
-                    <div>
-                        <h2 className="text-2xl font-bold text-gray-800">Products</h2>
-                        <p className="text-gray-600">Manage your product inventory</p>
+                {/* Header & search */}
+                <div className="bg-white rounded-xl shadow p-4 flex flex-col gap-4">
+                    <div className="flex items-center justify-between">
+                        <div>
+                            <h2 className="text-xl font-semibold text-gray-900">Product</h2>
+                            <p className="text-xs text-gray-500">Dashboard / Product</p>
+                        </div>
+                        <Link
+                            to="/admin/products/new"
+                            className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700"
+                        >
+                            + New Product
+                        </Link>
                     </div>
-                    <Link
-                        to="/admin/products/new"
-                        className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition duration-150"
-                    >
-                        + Add New Product
-                    </Link>
-                </div>
 
-                {/* Search and Actions */}
-                <div className="bg-white rounded-xl shadow p-4">
-                    <div className="flex flex-col md:flex-row gap-4">
+                    {error && (
+                        <div className="text-xs text-red-600 bg-red-50 border border-red-200 rounded px-3 py-2">
+                            {error}
+                        </div>
+                    )}
+
+                    <div className="flex flex-col md:flex-row items-center gap-3">
                         <input
                             type="text"
-                            placeholder="Search products..."
+                            placeholder="Search for a product..."
                             value={searchTerm}
                             onChange={(e) => setSearchTerm(e.target.value)}
-                            className="flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                            className="w-full md:flex-1 px-4 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                         />
 
                         {selectedProducts.length > 0 && (
                             <button
                                 onClick={openBulkDeleteModal}
-                                className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition duration-150"
+                                className="px-4 py-2 bg-red-50 text-red-700 border border-red-200 rounded-lg text-xs font-medium hover:bg-red-100"
                             >
                                 Delete Selected ({selectedProducts.length})
                             </button>
                         )}
+                    </div>
+
+                    {/* Category tabs */}
+                    <div className="flex items-center gap-3 text-sm border-t border-gray-100 pt-3">
+                        {[
+                            { id: 'all', label: 'All' },
+                            { id: 'men', label: "Men's" },
+                            { id: 'women', label: "Women's" },
+                            { id: 'accessories', label: 'Accessories' },
+                        ].map(tab => (
+                            <button
+                                key={tab.id}
+                                type="button"
+                                onClick={() => setActiveCategoryTab(tab.id)}
+                                className={`px-3 py-1.5 rounded-full border text-xs font-medium transition-colors
+                                    ${activeCategoryTab === tab.id
+                                        ? 'bg-black text-white border-black'
+                                        : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'}`}
+                            >
+                                {tab.label}
+                            </button>
+                        ))}
                     </div>
                 </div>
 

@@ -6,8 +6,9 @@ export default function ProductCard({ product }) {
     // Debug: log product data to help diagnose missing images
     console.debug('ProductCard product:', product)
   }, [product])
-  // Choose the most appropriate image source available
-  const src =
+
+  // Main image and optional hover image from API
+  const primarySrc =
     product?.primary_image ||
     product?.primary_image_url ||
     product?.image_url ||
@@ -16,22 +17,41 @@ export default function ProductCard({ product }) {
     product?.images?.[0]?.image ||
     null
 
+  const hoverSrc =
+    product?.hover_image ||
+    product?.images?.[1]?.image_url ||
+    product?.images?.[1]?.image ||
+    null
+
   return (
     // <Link to={`/product/${product.slug}`} className="group">
       <Link to={`/product/${product.id}`} className="group">
-      <div className="aspect-square bg-gray-100 rounded-lg overflow-hidden mb-4">
-        {src ? (
-          <img
-            src={src}
-            alt={product?.name || 'Product image'}
-            onError={(e) => {
-              // If image fails to load, log and show a placeholder
-              console.error('Product image failed to load:', src)
-              e.target.onerror = null
-              e.target.src = 'https://placehold.co/600x600/cccccc/666666?text=No+Image'
-            }}
-            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-          />
+      <div className="aspect-square bg-gray-100 rounded-lg overflow-hidden mb-4 relative">
+        {primarySrc ? (
+          <>
+            <img
+              src={primarySrc}
+              alt={product?.name || 'Product image'}
+              onError={(e) => {
+                console.error('Product image failed to load:', primarySrc)
+                e.target.onerror = null
+                e.target.src = 'https://placehold.co/600x600/cccccc/666666?text=No+Image'
+              }}
+              className={`w-full h-full object-cover transition-opacity duration-300 ${hoverSrc ? 'opacity-100 group-hover:opacity-0' : ''}`}
+            />
+            {hoverSrc && (
+              <img
+                src={hoverSrc}
+                alt={product?.name || 'Product image hover'}
+                onError={(e) => {
+                  console.error('Product hover image failed to load:', hoverSrc)
+                  e.target.onerror = null
+                  e.target.style.display = 'none'
+                }}
+                className="w-full h-full object-cover absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-300"
+              />
+            )}
+          </>
         ) : (
           <div className="w-full h-full flex items-center justify-center text-gray-400">
             No Image
@@ -56,7 +76,12 @@ export default function ProductCard({ product }) {
         <p className="text-sm text-gray-600">{product.category?.name}</p>
 
         <div className="flex items-center justify-between">
-          <p className="text-lg font-bold">${product.price}</p>
+          <div className="flex flex-col">
+            <p className="text-lg font-bold">${product.price}</p>
+            {typeof product.stock === 'number' && (
+              <span className="text-xs text-gray-500">Stock: {product.stock}</span>
+            )}
+          </div>
           {!product.is_in_stock && (
             <span className="text-xs text-red-600">Out of Stock</span>
           )}

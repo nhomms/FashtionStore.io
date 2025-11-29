@@ -7,7 +7,7 @@ import { ShoppingCart, Heart, Truck, Shield, RefreshCw } from 'lucide-react'
 export default function ProductDetail() {
   const { id } = useParams()
   const navigate = useNavigate()
-  const { addToCart } = useStore()
+  const { addToCart, addToWishlist, wishlist } = useStore()
 
   const [product, setProduct] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -17,6 +17,8 @@ export default function ProductDetail() {
   const [selectedImage, setSelectedImage] = useState(0)
   const [addedToCart, setAddedToCart] = useState(false)
   const [error, setError] = useState(null)
+  const [wishlistAdded, setWishlistAdded] = useState(false)
+  const [validationError, setValidationError] = useState('')
 
   useEffect(() => {
     if (id) {
@@ -51,8 +53,19 @@ export default function ProductDetail() {
     if (!product) return
 
     if (!selectedSize && product.sizes?.length > 0) {
-      alert('Please select a size')
+      setValidationError('Please select a size before adding to cart.')
       return
+    }
+
+    // Frontend stock check: prevent adding more than available for this size
+    if (product.sizes && product.sizes.length > 0 && selectedSize) {
+      const sizeEntry = product.sizes.find((s) => s.size === selectedSize)
+      if (sizeEntry && typeof sizeEntry.stock === 'number') {
+        if (quantity > sizeEntry.stock) {
+          setValidationError(`Only ${sizeEntry.stock} item(s) available for size ${selectedSize}.`)
+          return
+        }
+      }
     }
 
     addToCart({
@@ -66,8 +79,28 @@ export default function ProductDetail() {
       quantity: quantity
     })
 
+    setValidationError('')
     setAddedToCart(true)
     setTimeout(() => setAddedToCart(false), 2000)
+  }
+
+  const handleToggleWishlist = () => {
+    if (!product) return
+
+    const entry = {
+      id: product.id,
+      name: product.name,
+      slug: product.slug,
+      price: product.price,
+      image: product.images?.[0]?.image || product.primary_image,
+      size: selectedSize,
+      color: selectedColor?.name || '',
+      quantity: 1,
+    }
+
+    addToWishlist(entry)
+    setWishlistAdded(true)
+    setTimeout(() => setWishlistAdded(false), 1500)
   }
 
   if (error) {
@@ -247,21 +280,29 @@ export default function ProductDetail() {
           {product.sizes && product.sizes.length > 0 ? (
             <div>
               <h3 className="font-semibold mb-3">Select Size</h3>
-              <div className="grid grid-cols-6 gap-2">
+              <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-2">
                 {product.sizes.map((size) => (
                   <button
                     key={size.id}
                     onClick={() => setSelectedSize(size.size)}
-                    className={`py-3 border rounded ${
+                    className={`flex flex-col items-center justify-center py-2 border rounded text-sm ${
                       selectedSize === size.size
                         ? 'bg-black text-white border-black'
                         : 'bg-white text-black border-gray-300 hover:border-black'
                     }`}
                   >
-                    {size.size}
+                    <span className="font-semibold">{size.size}</span>
+                    {typeof size.stock === 'number' && (
+                      <span className="text-xs md:text-sm text-gray-600">
+                        Stock: {size.stock}
+                      </span>
+                    )}
                   </button>
                 ))}
               </div>
+              {validationError && (
+                <p className="mt-2 text-sm text-red-600">{validationError}</p>
+              )}
             </div>
           ) : (
             <div>
@@ -308,7 +349,13 @@ export default function ProductDetail() {
               <ShoppingCart className="w-5 h-5" />
               {addedToCart ? 'Added to Cart!' : 'Add to Cart'}
             </button>
-            <button className="w-14 h-14 border border-gray-300 rounded hover:border-black flex items-center justify-center">
+            <button
+              type="button"
+              onClick={handleToggleWishlist}
+              className={`w-14 h-14 border rounded flex items-center justify-center transition-colors ${
+                wishlistAdded ? 'border-red-500 text-red-500' : 'border-gray-300 hover:border-black'
+              }`}
+            >
               <Heart className="w-5 h-5" />
             </button>
           </div>

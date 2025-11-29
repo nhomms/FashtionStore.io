@@ -27,6 +27,10 @@ import AdminDashboard from './pages/admin/Dashboard';
 import AdminProducts from './pages/admin/Products';
 import AdminProductForm from './pages/admin/ProductForm';
 import AdminOrders from './pages/admin/Orders';
+import AdminOrderDetail from './pages/admin/AdminOrderDetail';
+import AdminUsers from './pages/admin/Users';
+import AdminCategories from './pages/admin/Categories';
+import AdminCollections from './pages/admin/Collections';
 
 // Components
 import Header from './components/Header';
@@ -228,6 +232,38 @@ function App() {
           element={
             <ProtectedRoute adminOnly>
               <AdminOrders />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/admin/orders/:id"
+          element={
+            <ProtectedRoute adminOnly>
+              <AdminOrderDetail />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/admin/users"
+          element={
+            <ProtectedRoute adminOnly>
+              <AdminUsers />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/admin/categories"
+          element={
+            <ProtectedRoute adminOnly>
+              <AdminCategories />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/admin/collections"
+          element={
+            <ProtectedRoute adminOnly>
+              <AdminCollections />
             </ProtectedRoute>
           }
         />

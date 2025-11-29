@@ -29,13 +29,41 @@ api.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
-// Optional: Add response interceptor for error handling
+// Response interceptor: try refresh on 401 once, then retry original request
 api.interceptors.response.use(
   (response) => response,
-  (error) => {
+  async (error) => {
+    const originalRequest = error.config;
+
+    // If 401 and we haven't retried yet, try to refresh
+    if (error.response?.status === 401 && !originalRequest._retry) {
+      // Avoid refresh loop on refresh endpoint
+      if (originalRequest.url === '/api/auth/token/refresh/') {
+        // Cannot refresh further
+      } else {
+        originalRequest._retry = true;
+        try {
+          const refresh = localStorage.getItem('refresh');
+          if (refresh) {
+            const refreshResp = await api.post('/api/auth/token/refresh/', { refresh });
+            const newAccess = refreshResp.data.access;
+            localStorage.setItem('authToken', newAccess);
+            api.defaults.headers.common['Authorization'] = `Bearer ${newAccess}`;
+            originalRequest.headers = originalRequest.headers || {};
+            originalRequest.headers['Authorization'] = `Bearer ${newAccess}`;
+            return api(originalRequest);
+          }
+        } catch (e) {
+          // fallthrough to logout below
+        }
+      }
+    }
+
+    // If still failing or no refresh token, force logout
     if (error.response?.status === 401) {
-      // Handle unauthorized access (e.g., redirect to login)
       localStorage.removeItem('authToken');
+      localStorage.removeItem('refresh');
+      api.defaults.headers.common['Authorization'] = null;
       window.location.href = '/login';
     }
     return Promise.reject(error);
@@ -106,17 +134,17 @@ export const adminAPI = {
   // --- ADDED: AUTHENTICATION ENDPOINTS ---
   auth: {
     login: async (credentials) => {
-      const response = await api.post('/api/auth/login/', credentials);
+      const response = await api.post('/api/auth/token/', credentials);
       return response.data;
     },
 
-    logout: async () => {
-      const response = await api.post('/api/auth/logout/');
+    logout: async (refreshToken) => {
+      const response = await api.post('/api/auth/logout/', { refresh_token: refreshToken });
       return response.data;
     },
 
     getProfile: async () => {
-      const response = await api.get('/api/auth/profile/');
+      const response = await api.get('/api/profile/');
       return response.data;
     },
 
@@ -141,8 +169,17 @@ export const adminAPI = {
     create: async (productData) => {
       const formData = new FormData();
       Object.keys(productData).forEach(key => {
-        if (productData[key] !== null && productData[key] !== undefined) {
-          formData.append(key, productData[key]);
+        const value = productData[key];
+        if (value === null || value === undefined) return;
+
+        if (Array.isArray(value)) {
+          value.forEach(v => {
+            if (v !== null && v !== undefined) {
+              formData.append(key, v);
+            }
+          });
+        } else {
+          formData.append(key, value);
         }
       });
 
@@ -155,8 +192,17 @@ export const adminAPI = {
     update: async (id, productData) => {
       const formData = new FormData();
       Object.keys(productData).forEach(key => {
-        if (productData[key] !== null && productData[key] !== undefined) {
-          formData.append(key, productData[key]);
+        const value = productData[key];
+        if (value === null || value === undefined) return;
+
+        if (Array.isArray(value)) {
+          value.forEach(v => {
+            if (v !== null && v !== undefined) {
+              formData.append(key, v);
+            }
+          });
+        } else {
+          formData.append(key, value);
         }
       });
 
@@ -229,6 +275,21 @@ export const adminAPI = {
 
     toggleActive: async (id) => {
       const response = await api.post(`/api/admin/users/${id}/toggle_active/`);
+      return response.data;
+    },
+
+    create: async (payload) => {
+      const response = await api.post('/api/admin/users/', payload);
+      return response.data;
+    },
+
+    update: async (id, payload) => {
+      const response = await api.put(`/api/admin/users/${id}/`, payload);
+      return response.data;
+    },
+
+    delete: async (id) => {
+      const response = await api.delete(`/api/admin/users/${id}/`);
       return response.data;
     },
 

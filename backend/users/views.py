@@ -11,6 +11,7 @@ from rest_framework import status
 from rest_framework_simplejwt.views import TokenObtainPairView
 from rest_framework.exceptions import AuthenticationFailed
 from django.db.models import Count, Sum # Added Sum for potential dashboard use
+from django.contrib.auth.password_validation import validate_password
 
 # FIX: Import the specific, existing serializers
 from .serializers import RegisterSerializer, UserProfileSerializer
@@ -60,6 +61,34 @@ class LogoutView(APIView):
             return Response(status=status.HTTP_400_BAD_REQUEST)
 
 
+class ChangePasswordView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        user = request.user
+        old_password = request.data.get('old_password')
+        new_password = request.data.get('new_password')
+        new_password2 = request.data.get('new_password2')
+
+        if not old_password or not new_password or not new_password2:
+            return Response({"detail": "All password fields are required."}, status=status.HTTP_400_BAD_REQUEST)
+        if new_password != new_password2:
+            return Response({"detail": "New passwords do not match."}, status=status.HTTP_400_BAD_REQUEST)
+        if not user.check_password(old_password):
+            return Response({"detail": "Old password is incorrect."}, status=status.HTTP_400_BAD_REQUEST)
+
+        # Validate the new password with Django's validators
+        try:
+            validate_password(new_password, user=user)
+        except Exception as e:
+            # e is a ValidationError which is iterable
+            return Response({"detail": "; ".join(e.messages)}, status=status.HTTP_400_BAD_REQUEST)
+
+        user.set_password(new_password)
+        user.save()
+        return Response({"detail": "Password changed successfully."}, status=status.HTTP_200_OK)
+
+
 # --- ADMIN VIEWS ---
 
 class StaffTokenObtainPairView(TokenObtainPairView):
@@ -67,6 +96,7 @@ class StaffTokenObtainPairView(TokenObtainPairView):
     Custom view to handle staff login requests.
     """
     serializer_class = StaffTokenObtainPairSerializer
+    permission_classes = [AllowAny]
 
 
 class AdminUserViewSet(viewsets.ModelViewSet):
@@ -101,6 +131,14 @@ class AdminUserViewSet(viewsets.ModelViewSet):
             'staff_users': staff_users,
             'customers_with_orders': customers_with_orders,
         })
+
+    @action(detail=True, methods=['post'])
+    def toggle_active(self, request, pk=None):
+        """Toggle the `is_active` flag for a user (admin only)."""
+        user = self.get_object()
+        user.is_active = not user.is_active
+        user.save()
+        return Response({'id': user.id, 'is_active': user.is_active})
 
 
 class AddressViewSet(viewsets.ModelViewSet):

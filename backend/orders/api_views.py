@@ -9,7 +9,9 @@ from .models import Order, OrderItem
 from .serializers import OrderSerializer
 
 from rest_framework.permissions import IsAuthenticated
-from cart.models import Cart
+from cart.models import Cart, CartItem
+from products.models import Size as ProductSize, Color as ProductColor
+from django.db import transaction
 
 
 class OrderViewSet(viewsets.ModelViewSet):
@@ -23,46 +25,101 @@ class OrderViewSet(viewsets.ModelViewSet):
         return Order.objects.filter(user=self.request.user).order_by('-created_at')
 
     def create(self, request):
-        """Create order from cart"""
+        """Create order from cart with stock validation and atomic updates"""
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
         try:
             cart = Cart.objects.get(user=request.user)
         except Cart.DoesNotExist:
-            return Response(
-                {'error': 'Cart is empty'},
-                status=status.HTTP_400_BAD_REQUEST
+            cart = Cart.objects.create(user=request.user)
+
+        # If backend cart is empty but client sent items payload, seed the cart
+        items = list(cart.items.select_related('product', 'size', 'color'))
+        if not items:
+            payload_items = request.data.get('items') or []
+            if isinstance(payload_items, list) and payload_items:
+                for it in payload_items:
+                    try:
+                        product_id = it.get('product_id')
+                        qty = int(it.get('quantity') or 1)
+                        size_label = it.get('size') or ''
+                        color_name = it.get('color') or ''
+
+                        size_obj = None
+                        color_obj = None
+                        if size_label:
+                            size_obj = ProductSize.objects.filter(product_id=product_id, size=size_label).first()
+                        if color_name:
+                            color_obj = ProductColor.objects.filter(product_id=product_id, name=color_name).first()
+
+                        CartItem.objects.get_or_create(
+                            cart=cart,
+                            product_id=product_id,
+                            size=size_obj,
+                            color=color_obj,
+                            defaults={'quantity': max(qty, 1)}
+                        )
+                    except Exception:
+                        # Ignore a bad line and continue; validation will occur later
+                        continue
+
+                # reload items after seeding
+                items = list(cart.items.select_related('product', 'size', 'color'))
+        if not items:
+            return Response({'error': 'Cart is empty'}, status=status.HTTP_400_BAD_REQUEST)
+
+        # Server-side pricing and stock checks
+        computed_total = 0
+        stock_errors = []
+
+        for it in items:
+            product = it.product
+            qty = it.quantity
+            unit_price = product.price
+            computed_total += float(unit_price) * qty
+
+            # Validate stock on size if present, else product stock
+            if it.size:
+                if it.size.stock < qty:
+                    stock_errors.append(f"Insufficient stock for {product.name} size {it.size.size}")
+            else:
+                if product.stock < qty:
+                    stock_errors.append(f"Insufficient stock for {product.name}")
+
+        if stock_errors:
+            return Response({'error': ' | '.join(stock_errors)}, status=status.HTTP_400_BAD_REQUEST)
+
+        with transaction.atomic():
+            order = serializer.save(
+                user=request.user,
+                total=computed_total,
+                shipping_cost=0
             )
 
-        if not cart.items.exists():
-            return Response(
-                {'error': 'Cart is empty'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
+            # Create items and decrement stock
+            for it in items:
+                OrderItem.objects.create(
+                    order=order,
+                    product=it.product,
+                    size=it.size.size if it.size else '',
+                    color=it.color.name if it.color else '',
+                    quantity=it.quantity,
+                    price=it.product.price,
+                )
 
-        order = serializer.save(
-            user=request.user,
-            total=cart.total,
-            shipping_cost=0
-        )
+                # Decrement stock
+                if it.size:
+                    it.size.stock -= it.quantity
+                    it.size.save(update_fields=['stock'])
+                else:
+                    it.product.stock -= it.quantity
+                    it.product.save(update_fields=['stock'])
 
-        for cart_item in cart.items.all():
-            OrderItem.objects.create(
-                order=order,
-                product=cart_item.product,
-                size=cart_item.size.size if cart_item.size else '',
-                color=cart_item.color.name if cart_item.color else '',
-                quantity=cart_item.quantity,
-                price=cart_item.product.price
-            )
+            # Clear cart
+            cart.items.all().delete()
 
-        cart.items.all().delete()
-
-        return Response(
-            self.get_serializer(order).data,
-            status=status.HTTP_201_CREATED
-        )
+        return Response(self.get_serializer(order).data, status=status.HTTP_201_CREATED)
 class AdminOrderViewSet(viewsets.ModelViewSet):
     """Admin API endpoint for managing orders"""
     queryset = Order.objects.all().prefetch_related('items').select_related('user')

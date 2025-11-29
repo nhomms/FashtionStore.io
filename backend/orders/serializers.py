@@ -18,7 +18,7 @@ class OrderSerializer(serializers.ModelSerializer):
         fields = ['id', 'email', 'phone', 'first_name', 'last_name', 'address',
                   'city', 'state', 'postal_code', 'country', 'status', 'total',
                   'shipping_cost', 'items', 'created_at', 'updated_at']
-        read_only_fields = ['status', 'created_at', 'updated_at']
+        read_only_fields = ['status', 'created_at', 'updated_at', 'total', 'shipping_cost']
 
 
 class OrderCreateSerializer(serializers.ModelSerializer):

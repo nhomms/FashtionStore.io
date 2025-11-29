@@ -7,7 +7,8 @@ from .views import (
     LogoutView,
     StaffTokenObtainPairView,
     AddressViewSet,
-    PaymentMethodViewSet
+    PaymentMethodViewSet,
+    ChangePasswordView
 )
 
 router = DefaultRouter()
@@ -18,6 +19,7 @@ urlpatterns = [
     path('register/', RegisterView.as_view(), name='register'),
     path('token/', StaffTokenObtainPairView.as_view(), name='token_obtain_pair'),  # CHANGED: 'login/' → 'token/'
     path('token/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
+    path('change-password/', ChangePasswordView.as_view(), name='change_password'),
     path('logout/', LogoutView.as_view(), name='logout'),
     path('profile/', UserProfileView.as_view(), name='profile'),
     path('', include(router.urls)),
